@@ -1,0 +1,106 @@
+# NIST 800-53 Rev 5 control mapping applied by the accelerator suite.
+# Each control lists the technical implementation point(s) the suite provides.
+# Use this as the "Control Implementation Summary" input for your ATO package.
+
+metadata:
+  framework: NIST 800-53 Rev 5
+  baseline: Moderate
+  fedramp_crosswalk: true
+  last_reviewed: 2026-04-01
+
+controls:
+  AC-2:
+    title: Account Management
+    implementations:
+      - accelerator: data_security_rbac
+        note: "Roles defined declaratively; reconciled against platform state on every run"
+  AC-3:
+    title: Access Enforcement
+    implementations:
+      - accelerator: data_security_rbac
+      - accelerator: data_governance
+        note: "Row filters + column masks enforced via Unity Catalog / Snowflake policies"
+  AC-6:
+    title: Least Privilege
+    implementations:
+      - accelerator: data_security_rbac
+      - accelerator: data_security_mask
+        note: "Default masking hides PII unless principal holds privileged role"
+  AU-2:
+    title: Event Logging
+    implementations:
+      - module: accelerators.core.logger
+        note: "Structured JSON logs with correlation_id per step and run"
+  AU-3:
+    title: Content of Audit Records
+    implementations:
+      - module: accelerators.core.base
+        note: "Accelerator start/end events include inputs, metrics, duration, status"
+  AU-12:
+    title: Audit Record Generation
+    implementations:
+      - accelerator: data_governance (lineage)
+        note: "OpenLineage events to Marquez/Purview/DataHub per run"
+  CM-6:
+    title: Configuration Settings
+    implementations:
+      - module: accelerators.core.config
+        note: "Pipeline + platform configs tracked in git, environment overlays explicit"
+  IA-2:
+    title: Identification and Authentication
+    implementations:
+      - platform: databricks / snowflake
+        note: "OIDC + SCIM from central IdP; service principals for pipelines"
+  IA-5:
+    title: Authenticator Management
+    implementations:
+      - module: accelerators.core.config
+        note: "Secret refs resolved at runtime via ${secret:...}; never stored in repo"
+  SC-8:
+    title: Transmission Confidentiality and Integrity
+    implementations:
+      - configs/platforms/*.yaml
+        note: "TLS-only, private link, OCSP fail-closed"
+  SC-12:
+    title: Cryptographic Key Establishment and Management
+    implementations:
+      - accelerator: data_security (encryption)
+        note: "Envelope encryption with CMK-backed data keys, 90-day rotation"
+  SC-13:
+    title: Cryptographic Protection
+    implementations:
+      - accelerator: data_security (encryption)
+        note: "AES-256-GCM via cryptography.io; FIPS-validated modules when enabled"
+  SC-28:
+    title: Protection of Information at Rest
+    implementations:
+      - configs/platforms/databricks.yaml:encryption
+        note: "CMK on workspace + double encryption; Snowflake Tri-Secret Secure"
+  SI-4:
+    title: System Monitoring
+    implementations:
+      - accelerator: data_observability
+        note: "Freshness/volume/drift SLOs with alert dispatch"
+  SI-10:
+    title: Information Input Validation
+    implementations:
+      - accelerator: data_validation
+      - accelerator: data_quality
+  SI-19:
+    title: De-identification
+    implementations:
+      - accelerator: data_security (masking, tokenization)
+        note: "Deterministic tokenization preserves referential integrity"
+  CA-7:
+    title: Continuous Monitoring
+    implementations:
+      - accelerator: data_observability
+      - module: accelerators.core.logger
+  PL-2:
+    title: System Security Plan
+    artifact: docs/compliance/fedramp_alignment.md
+  RA-5:
+    title: Vulnerability Monitoring and Scanning
+    implementations:
+      - ci: .github/workflows/ci.yml
+        note: "bandit + pip-audit + trivy on every PR"

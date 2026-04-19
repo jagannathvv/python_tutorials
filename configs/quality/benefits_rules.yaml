@@ -1,0 +1,28 @@
+# Reusable DQ rule bundle for the benefits domain - importable from a pipeline step
+# with `spec: !include ../quality/benefits_rules.yaml` via a custom loader, or inlined.
+
+table: gov_prod.bronze.benefits_claims
+quarantine_table: gov_prod.quarantine.benefits_claims
+fail_fast: false
+rules:
+  # Uniqueness
+  - { type: primary_key, columns: [claim_id], threshold: 1.0 }
+  # Completeness
+  - { type: not_null, column: citizen_id }
+  - { type: not_null, column: applied_at }
+  - { type: accepted_null_ratio, column: ssn, max_ratio: 0.05, severity: warning }
+  # Validity
+  - { type: in_set, column: status, values: [APPROVED, PENDING, DENIED, WITHDRAWN] }
+  - { type: in_set, column: program_code, values: [TANF, SNAP, MEDICAID, WIC] }
+  - { type: range, column: amount, min: 0, max: 1000000, severity: warning }
+  - { type: regex, column: ssn, pattern: '^[0-9]{3}-[0-9]{2}-[0-9]{4}$', severity: warning }
+  - { type: email_format, column: email, severity: warning }
+  # Timeliness
+  - { type: date_not_future, column: applied_at }
+  - { type: freshness_max_age_hours, column: updated_at, hours: 6, severity: warning }
+  # Consistency
+  - { type: referential_integrity, column: county_code,  parent_table: gov_prod.ref.county,  parent_column: code }
+  - { type: referential_integrity, column: program_code, parent_table: gov_prod.ref.program, parent_column: code }
+  - { type: cross_column_compare, left: updated_at, right: applied_at, op: ">=" }
+  # Volume
+  - { type: row_count_min, min: 1000 }

@@ -1,0 +1,187 @@
+# -----------------------------------------------------------------------------
+# Citizen Services end-to-end pipeline
+# Domain: State benefits claims (TANF/SNAP/Medicaid-style)
+# Layers: bronze (landing) -> silver (validated) -> gold (dim+fact)
+# FedRAMP Moderate, NIST 800-53 Rev 5 aligned controls applied at every step.
+# -----------------------------------------------------------------------------
+name: citizen_services_benefits
+description: End-to-end citizen benefits pipeline (ingestion -> DQ -> warehouse)
+platform: databricks
+env: prod
+platform_config:
+  catalog: gov_prod
+  schema: citizen_services
+
+compliance:
+  frameworks: [fedramp_moderate, nist_800_53_r5, stateramp]
+  data_classification: sensitive
+  data_owner: dept-of-health-human-services
+  retention_years: 7
+
+notifications:
+  slack_webhook: "${secret:slack/gov-data-alerts}"
+  teams_webhook: "${secret:teams/gov-data-alerts}"
+
+steps:
+  - name: ingest_benefits_bronze
+    accelerator: data_ingestion
+    spec:
+      source:
+        type: database
+        driver: postgresql
+        url: "${env:BENEFITS_JDBC_URL}"
+        table: public.benefits_claims
+        user: "${env:BENEFITS_DB_USER}"
+        password: "${secret:benefits_db/password}"
+        partition_column: claim_id
+        lower_bound: 1
+        upper_bound: 50000000
+        num_partitions: 16
+      target: gov_prod.bronze.benefits_claims
+      mode: merge
+      merge_keys: [claim_id]
+      partition_by: [ingest_date]
+      add_audit_columns: true
+      cdc: { enabled: true, hwm_column: updated_at }
+
+  - name: profile_bronze
+    accelerator: data_profiling
+    depends_on: [ingest_benefits_bronze]
+    spec:
+      table: gov_prod.bronze.benefits_claims
+      top_n: 15
+      output_path: /mnt/observability/profiles/benefits_claims.json
+
+  - name: detect_pii
+    accelerator: data_security_pii
+    depends_on: [ingest_benefits_bronze]
+    spec:
+      table: gov_prod.bronze.benefits_claims
+      sample_size: 1000
+      confidence_threshold: 0.7
+      write_tags: true
+
+  - name: mask_pii
+    accelerator: data_security_mask
+    depends_on: [detect_pii]
+    spec:
+      table: gov_prod.bronze.benefits_claims
+      privileged_role: pii_reader
+      columns:
+        ssn: { strategy: partial_ssn }
+        email: { strategy: partial_email }
+        phone: { strategy: partial_phone }
+        dob: { strategy: null_out }
+
+  - name: validate_contract
+    accelerator: data_validation
+    depends_on: [ingest_benefits_bronze]
+    spec:
+      contract:
+        table: gov_prod.bronze.benefits_claims
+        owner: dept-of-health-human-services
+        classification: sensitive
+        primary_key: [claim_id]
+        row_count_min: 1000
+        foreign_keys:
+          - { column: county_code, parent_table: gov_prod.ref.county, parent_column: code }
+          - { column: program_code, parent_table: gov_prod.ref.program, parent_column: code }
+        columns:
+          - { name: claim_id, type: bigint, nullable: false }
+          - { name: citizen_id, type: bigint, nullable: false }
+          - { name: ssn, type: string, pii: true }
+          - { name: county_code, type: string, nullable: false }
+          - { name: program_code, type: string, nullable: false }
+          - { name: status, type: string, nullable: false }
+          - { name: amount, type: decimal, nullable: true }
+          - { name: applied_at, type: timestamp, nullable: false }
+          - { name: updated_at, type: timestamp, nullable: false }
+
+  - name: quality_checks
+    accelerator: data_quality
+    depends_on: [validate_contract]
+    spec:
+      table: gov_prod.bronze.benefits_claims
+      quarantine_table: gov_prod.quarantine.benefits_claims
+      fail_fast: false
+      rules:
+        - { type: primary_key, columns: [claim_id], threshold: 1.0 }
+        - { type: not_null, column: citizen_id }
+        - { type: in_set, column: status, values: [APPROVED, PENDING, DENIED, WITHDRAWN] }
+        - { type: range, column: amount, min: 0, max: 1000000, severity: warning }
+        - { type: referential_integrity, column: county_code, parent_table: gov_prod.ref.county, parent_column: code }
+        - { type: date_not_future, column: applied_at }
+        - { type: accepted_null_ratio, column: ssn, max_ratio: 0.05, severity: warning }
+        - { type: row_count_min, min: 1000 }
+
+  - name: apply_governance
+    accelerator: data_governance
+    depends_on: [detect_pii]
+    spec:
+      assets:
+        - table: gov_prod.bronze.benefits_claims
+          owner: dept-of-health-human-services
+          classification: sensitive
+          domain: citizen-services
+          description: "Raw landing of benefits claims from operational system"
+          tags:
+            data_classification: sensitive
+            retention_years: "7"
+            compliance: fedramp_moderate
+          columns:
+            ssn:
+              description: "Citizen SSN - masked for non-pii_reader roles"
+              tags: { pii: "true", pii_type: "ssn" }
+          grants:
+            - { role: gov_analyst, privileges: [SELECT] }
+            - { role: gov_steward, privileges: [SELECT, MODIFY] }
+          row_filter:
+            policy: county_scoping
+            predicate: "county_code IN (SELECT county_code FROM gov_prod.access.user_county WHERE principal = current_user())"
+
+  - name: promote_silver
+    accelerator: data_warehouse_scd
+    depends_on: [quality_checks, apply_governance, mask_pii]
+    spec:
+      source: gov_prod.bronze.benefits_claims
+      target: gov_prod.silver.benefits_claims
+      type: 2
+      business_keys: [claim_id]
+      tracked_columns: [status, amount, county_code, program_code]
+
+  - name: build_dim_citizen
+    accelerator: data_warehouse_dim
+    depends_on: [promote_silver]
+    spec:
+      source: gov_prod.silver.benefits_claims
+      target: gov_prod.gold.dim_citizen
+      natural_keys: [citizen_id]
+      attributes: [county_code]
+      surrogate_key: citizen_sk
+
+  - name: build_fact_benefits
+    accelerator: data_warehouse_fact
+    depends_on: [build_dim_citizen]
+    spec:
+      source: gov_prod.silver.benefits_claims
+      target: gov_prod.gold.fact_benefits
+      measures: [amount]
+      dimension_lookups:
+        - dim_table: gov_prod.gold.dim_citizen
+          natural_keys: [citizen_id]
+          surrogate_key: citizen_sk
+
+  - name: observe_gold
+    accelerator: data_observability
+    depends_on: [build_fact_benefits]
+    on_failure: warn
+    spec:
+      table: gov_prod.gold.fact_benefits
+      indicators:
+        freshness: { column: _ingest_ts, max_age_minutes: 180 }
+        volume: { expected_min: 1000, expected_max: 10000000 }
+        schema_drift: { snapshot_table: gov_prod.observability.schema_snapshots }
+        null_ratio: { columns: [amount], max_ratio: 0.01 }
+      sinks:
+        history_table: gov_prod.observability.slo_history
+        slack_webhook: "${secret:slack/gov-data-alerts}"

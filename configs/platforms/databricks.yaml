@@ -1,0 +1,24 @@
+platform: databricks
+host: "${env:DATABRICKS_HOST}"
+token: "${env:DATABRICKS_TOKEN}"
+catalog: gov_prod
+schema: citizen_services
+cluster:
+  node_type_id: Standard_DS4_v2
+  num_workers: 4
+  spark_version: 14.3.x-scala2.12
+  runtime_engine: PHOTON
+  data_security_mode: USER_ISOLATION
+  enable_elastic_disk: true
+  azure_attributes:
+    availability: ON_DEMAND_AZURE
+unity_catalog:
+  enabled: true
+  metastore_id: "${env:UC_METASTORE_ID}"
+networking:
+  # FedRAMP High: no public endpoints, all traffic through private link
+  enable_no_public_ip: true
+  private_link_endpoint: "${env:DATABRICKS_PRIVATE_LINK}"
+encryption:
+  cmk_arn: "${env:DATABRICKS_CMK_ARN}"     # AWS KMS or Azure Key Vault key
+  double_encryption: true

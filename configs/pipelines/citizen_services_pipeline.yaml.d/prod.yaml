@@ -1,0 +1,12 @@
+# Prod overlay - tighter SLOs, stricter DQ thresholds, private-link networking
+platform_config:
+  cluster:
+    num_workers: 16
+    runtime_engine: PHOTON
+  networking:
+    enable_no_public_ip: true
+steps:
+  - name: observe_gold
+    spec:
+      indicators:
+        freshness: { column: _ingest_ts, max_age_minutes: 60 }

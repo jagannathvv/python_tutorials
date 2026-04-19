@@ -1,0 +1,20 @@
+platform: snowflake
+account: "${env:SNOWFLAKE_ACCOUNT}"
+user: "${env:SNOWFLAKE_USER}"
+private_key_path: "${env:SNOWFLAKE_PRIVATE_KEY_PATH}"   # key-pair auth preferred over pw
+warehouse: GOV_XS_WH
+database: GOV_PROD
+schema: CITIZEN_SERVICES
+role: GOV_ENGINEER
+network:
+  # FedRAMP Moderate: enforce IP allowlist + private link
+  network_policy: GOV_VPN_ALLOWLIST
+  private_link: true
+security:
+  require_mfa: true
+  client_session_keep_alive: false
+  ocsp_fail_open: false
+governance:
+  horizon_enabled: true
+  tag_schema: GOV_PROD.GOVERNANCE.TAGS
+  masking_policy_schema: GOV_PROD.GOVERNANCE.MASKS
