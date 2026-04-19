@@ -1,0 +1,72 @@
+# Local "it just works" compose file.
+#
+# Production stacks should replace this with a hardened image, real TLS, a real Postgres,
+# and an external vault. See docs/deployment_guide.md for the target topology.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: govstudio
+      POSTGRES_PASSWORD: govstudio-dev
+      POSTGRES_DB: govstudio
+    ports:
+      - "5432:5432"
+    volumes:
+      - govstudio_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U govstudio -d govstudio"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.webapp
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://govstudio:govstudio-dev@db:5432/govstudio
+      GOVSTUDIO_SECRET_KEY: ${GOVSTUDIO_SECRET_KEY:-dev-secret-change-me}
+      GOVSTUDIO_EMBED_SCHEDULER: "0"
+      GOVSTUDIO_EMBED_WORKER: "0"
+      APP_NAME: ${APP_NAME:-GovStudio}
+      AGENCY_NAME: ${AGENCY_NAME:-Public Sector}
+    command: ["uvicorn", "webapp.main:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers", "--forwarded-allow-ips=*"]
+    ports:
+      - "8080:8080"
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.webapp
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://govstudio:govstudio-dev@db:5432/govstudio
+      GOVSTUDIO_SECRET_KEY: ${GOVSTUDIO_SECRET_KEY:-dev-secret-change-me}
+    command: ["python", "-m", "orchestration.scheduler"]
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.webapp
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://govstudio:govstudio-dev@db:5432/govstudio
+      GOVSTUDIO_SECRET_KEY: ${GOVSTUDIO_SECRET_KEY:-dev-secret-change-me}
+      WORKER_CONCURRENCY: "2"
+    command: ["python", "-m", "orchestration.worker"]
+    deploy:
+      replicas: 2
+
+volumes:
+  govstudio_pg:

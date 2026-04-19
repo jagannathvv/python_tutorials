@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block content %}
+{% set schedule = pipeline.schedules|first %}
+<div class="flex items-center justify-between">
+  <div>
+    <p class="text-sm text-slate-500"><a href="/pipelines" class="hover:text-blue-600">Pipelines</a> / {{ pipeline.name }}</p>
+    <h1 class="text-2xl font-semibold text-slate-900 mt-1">{{ pipeline.name }}</h1>
+    <p class="text-slate-500 mt-1">{{ pipeline.description or 'No description.' }}</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <a href="/pipelines/{{ pipeline.id }}/edit" class="bg-white border border-slate-200 hover:border-slate-300 rounded px-4 py-2 text-sm font-medium">Edit</a>
+    <form method="post" action="/pipelines/{{ pipeline.id }}/run">
+      <button class="bg-emerald-600 hover:bg-emerald-700 text-white rounded px-4 py-2 text-sm font-medium">▶ Run now</button>
+    </form>
+  </div>
+</div>
+
+<div class="mt-6 grid grid-cols-1 md:grid-cols-4 gap-4">
+  <div class="bg-white rounded-lg border border-slate-200 p-4">
+    <p class="text-xs text-slate-500 uppercase">Environment</p>
+    <p class="font-medium text-slate-900 mt-1 uppercase">{{ pipeline.env }}</p>
+  </div>
+  <div class="bg-white rounded-lg border border-slate-200 p-4">
+    <p class="text-xs text-slate-500 uppercase">Classification</p>
+    <p class="font-medium text-slate-900 mt-1 capitalize">{{ pipeline.classification }}</p>
+  </div>
+  <div class="bg-white rounded-lg border border-slate-200 p-4">
+    <p class="text-xs text-slate-500 uppercase">Platform</p>
+    <p class="font-medium text-slate-900 mt-1"><a href="/connections/{{ pipeline.platform.id }}" class="text-blue-600">{{ pipeline.platform.name }}</a></p>
+  </div>
+  <div class="bg-white rounded-lg border border-slate-200 p-4">
+    <p class="text-xs text-slate-500 uppercase">Steps</p>
+    <p class="font-medium text-slate-900 mt-1">{{ pipeline.steps|length }}</p>
+  </div>
+</div>
+
+<section class="mt-8">
+  <h2 class="text-lg font-semibold text-slate-900">Pipeline blocks</h2>
+  <ol class="mt-3 space-y-2">
+    {% for s in pipeline.steps %}
+    <li class="bg-white rounded-lg border border-slate-200 p-4 flex items-center gap-3">
+      <span class="h-7 w-7 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold flex items-center justify-center">{{ loop.index }}</span>
+      <div class="flex-1">
+        <div class="flex items-center gap-2">
+          <span class="font-medium text-slate-900">{{ s.name }}</span>
+          <span class="text-xs bg-slate-200 text-slate-700 rounded px-2 py-0.5">{{ catalog.get(s.accelerator, {}).get('label', s.accelerator) }}</span>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">{{ catalog.get(s.accelerator, {}).get('help', '') }}</p>
+      </div>
+      <span class="text-xs text-slate-400">on failure: {{ s.on_failure }} · retries: {{ s.retry }}</span>
+    </li>
+    {% else %}
+    <p class="text-slate-400 text-sm">No blocks. <a href="/pipelines/{{ pipeline.id }}/edit" class="text-blue-600">Add some</a>.</p>
+    {% endfor %}
+  </ol>
+</section>
+
+<section class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-4">
+  <div class="bg-white rounded-lg border border-slate-200 p-5">
+    <h2 class="font-medium text-slate-900">Schedule</h2>
+    <p class="text-xs text-slate-500 mt-1">Use cron syntax. Examples: <code>0 6 * * *</code> (daily 6 AM), <code>*/30 * * * *</code> (every 30 min).</p>
+    <form method="post" action="/pipelines/{{ pipeline.id }}/schedule" class="mt-3 space-y-3">
+      <div class="grid grid-cols-2 gap-2">
+        <label class="block">
+          <span class="text-xs text-slate-500">Cron</span>
+          <input name="cron" value="{{ schedule.cron if schedule else '' }}" placeholder="0 6 * * *" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm" />
+        </label>
+        <label class="block">
+          <span class="text-xs text-slate-500">Timezone</span>
+          <input name="timezone" value="{{ schedule.timezone if schedule else 'UTC' }}" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2 text-sm" />
+        </label>
+      </div>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="enabled" {% if schedule and schedule.is_enabled %}checked{% endif %} />
+        <span>Enabled</span>
+      </label>
+      <button class="bg-blue-600 hover:bg-blue-700 text-white text-sm rounded px-4 py-2 font-medium">Save schedule</button>
+      {% if schedule and schedule.next_fire_at %}
+      <p class="text-xs text-slate-500">Next run: {{ schedule.next_fire_at.strftime('%Y-%m-%d %H:%M %Z') }}</p>
+      {% endif %}
+    </form>
+  </div>
+  <div class="bg-white rounded-lg border border-slate-200 p-5">
+    <h2 class="font-medium text-slate-900">Recent runs</h2>
+    <div class="mt-3 space-y-2">
+      {% for r in runs %}
+      <a href="/runs/{{ r.id }}" class="flex items-center justify-between text-sm border-b border-slate-100 pb-2 last:border-b-0">
+        <span class="text-slate-700">{{ r.created_at.strftime('%Y-%m-%d %H:%M') }} · <span class="capitalize">{{ r.triggered_by }}</span></span>
+        {% with status = r.status %}{% include "partials/_status_pill.html" %}{% endwith %}
+      </a>
+      {% else %}
+      <p class="text-slate-400 text-sm">No runs yet. Press <em>Run now</em> to try it.</p>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="mt-8">
+  <form method="post" action="/pipelines/{{ pipeline.id }}/delete" onsubmit="return confirm('Delete this pipeline? Run history will be preserved.')">
+    <button class="text-sm text-rose-600 hover:text-rose-800">Delete pipeline</button>
+  </form>
+</section>
+{% endblock %}

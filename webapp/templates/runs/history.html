@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="text-2xl font-semibold text-slate-900">Run history</h1>
+<p class="text-slate-500 mt-1">Every time a pipeline ran - whether you pressed a button or the schedule fired.</p>
+
+<div class="mt-6 bg-white rounded-lg border border-slate-200 overflow-hidden">
+  <table class="min-w-full text-sm">
+    <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+      <tr>
+        <th class="px-4 py-2 text-left">Pipeline</th>
+        <th class="px-4 py-2 text-left">Status</th>
+        <th class="px-4 py-2 text-left">Triggered</th>
+        <th class="px-4 py-2 text-left">Started</th>
+        <th class="px-4 py-2 text-left">Duration</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-100">
+      {% for r in runs %}
+      {% set p = pipelines.get(r.pipeline_id) %}
+      <tr>
+        <td class="px-4 py-2">
+          <a href="/pipelines/{{ r.pipeline_id }}" class="text-blue-600">{{ p.name if p else r.pipeline_id }}</a>
+        </td>
+        <td class="px-4 py-2">{% include "partials/_status_pill.html" %}</td>
+        <td class="px-4 py-2 capitalize text-slate-500">{{ r.triggered_by }}</td>
+        <td class="px-4 py-2 text-slate-500">{{ (r.started_at or r.created_at).strftime('%Y-%m-%d %H:%M') }}</td>
+        <td class="px-4 py-2 text-slate-500">
+          {% if r.duration_ms %}{{ (r.duration_ms / 1000) | round(1) }}s{% else %}—{% endif %}
+        </td>
+        <td class="px-4 py-2 text-right"><a href="/runs/{{ r.id }}" class="text-sm text-blue-600">Open →</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="px-4 py-10 text-center text-slate-400">No runs yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

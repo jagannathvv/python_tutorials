@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block content %}
+<div x-data='ruleBuilder({{ {
+      "id": template.id if template else None,
+      "name": template.name if template else "",
+      "description": template.description if template else "",
+      "tags": template.tags | join(", ") if template else "",
+      "rules": template.rules_json if template else []
+    } | tojson }}, {{ rule_types | tojson }}, {{ rule_descriptions | tojson }})'>
+  <p class="text-sm text-slate-500"><a href="/rules" class="hover:text-blue-600">Rule library</a> / {% if template %}{{ template.name }}{% else %}New template{% endif %}</p>
+  <h1 class="text-2xl font-semibold text-slate-900 mt-1">{% if template %}Edit rule template{% else %}New rule template{% endif %}</h1>
+  <p class="text-slate-500 mt-1">A template is a reusable bundle of checks. Give it a name, pick rules, save.</p>
+
+  <form method="post" action="/rules/save" class="mt-6 space-y-4">
+    {% if template %}<input type="hidden" name="template_id" value="{{ template.id }}" />{% endif %}
+    <input type="hidden" name="rules_json" :value="JSON.stringify(rules)" />
+
+    <div class="bg-white rounded-lg border border-slate-200 p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+      <label class="block">
+        <span class="text-sm text-slate-700">Name</span>
+        <input name="name" required x-model="name" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2" placeholder="e.g. PII baseline, Finance tables basics" />
+      </label>
+      <label class="block">
+        <span class="text-sm text-slate-700">Tags <span class="text-slate-400">(comma separated)</span></span>
+        <input name="tags" x-model="tags" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2" placeholder="pii, benefits, audit" />
+      </label>
+      <label class="block md:col-span-2">
+        <span class="text-sm text-slate-700">Description</span>
+        <textarea name="description" x-model="description" rows="2" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2"></textarea>
+      </label>
+    </div>
+
+    <div class="bg-white rounded-lg border border-slate-200 p-5">
+      <div class="flex items-center justify-between">
+        <h2 class="font-medium text-slate-900">Rules in this template</h2>
+        <div class="flex items-center gap-2">
+          <select x-model="newRuleType" class="rounded border-slate-300 bg-slate-50 px-2 py-1 text-sm">
+            <template x-for="r in ruleTypes" :key="r">
+              <option :value="r" x-text="r"></option>
+            </template>
+          </select>
+          <button type="button" @click="addRule()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm rounded px-3 py-1">+ Add</button>
+        </div>
+      </div>
+
+      <div class="mt-4 space-y-3" x-show="rules.length">
+        <template x-for="(r, i) in rules" :key="i">
+          <div class="border border-slate-200 rounded p-3 bg-slate-50">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-medium text-slate-800" x-text="r.type"></span>
+              <button type="button" @click="removeRule(i)" class="text-sm text-rose-600">Remove</button>
+            </div>
+            <p class="text-xs text-slate-500 mt-1" x-text="describeRule(r.type)"></p>
+            <textarea :value="JSON.stringify(r, null, 2)"
+                      @input="rules[i] = safeParse($event.target.value, rules[i])"
+                      rows="5"
+                      class="mt-2 w-full text-xs font-mono bg-white border border-slate-200 rounded p-2"></textarea>
+          </div>
+        </template>
+      </div>
+      <p x-show="!rules.length" class="text-slate-400 text-sm mt-4">No rules yet. Pick a type above and click Add.</p>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded px-5 py-2 font-medium">Save template</button>
+      <a href="/rules" class="text-slate-600 hover:text-slate-900 px-4 py-2">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function ruleBuilder(initial, ruleTypes, descriptions) {
+  return {
+    id: initial.id,
+    name: initial.name,
+    description: initial.description,
+    tags: initial.tags,
+    rules: initial.rules || [],
+    ruleTypes: ruleTypes,
+    descriptions: descriptions,
+    newRuleType: ruleTypes[0] || '',
+    addRule() {
+      const SAMPLES = {
+        not_null:        { type: 'not_null', columns: ['id'] },
+        unique:          { type: 'unique', columns: ['id'] },
+        primary_key:     { type: 'primary_key', columns: ['id'] },
+        in_set:          { type: 'in_set', column: 'status', values: ['active', 'inactive'] },
+        range:           { type: 'range', column: 'amount', min: 0, max: 1000000 },
+        regex:           { type: 'regex', column: 'email', pattern: '^[^@]+@[^@]+$' },
+        referential:     { type: 'referential_integrity', column: 'agency_id', ref_table: 'main.curated.dim_agency', ref_column: 'agency_id' },
+        accepted_nulls:  { type: 'accepted_null_ratio', column: 'phone', max_ratio: 0.05 },
+        compare:         { type: 'cross_column_compare', left: 'start_date', op: '<=', right: 'end_date' },
+        custom_sql:      { type: 'custom_sql', sql: 'SELECT COUNT(*) FROM {{ table }} WHERE amount < 0', max: 0 },
+      };
+      const s = SAMPLES[this.newRuleType] || { type: this.newRuleType };
+      this.rules.push(JSON.parse(JSON.stringify(s)));
+    },
+    removeRule(i) { this.rules.splice(i, 1); },
+    describeRule(t) { return this.descriptions[t] || ''; },
+    safeParse(text, fallback) { try { return JSON.parse(text); } catch (e) { return fallback; } },
+  };
+}
+</script>
+{% endblock %}

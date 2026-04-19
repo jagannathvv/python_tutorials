@@ -1,0 +1,38 @@
+# Minimal runtime image for the GovStudio web app, scheduler, and worker.
+# Hardened for gov environments: non-root user, pinned base, slim surface.
+FROM python:3.12-slim-bookworm AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+    build-essential libpq-dev curl \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY pyproject.toml README.md ./
+COPY accelerators ./accelerators
+COPY studio ./studio
+COPY orchestration ./orchestration
+COPY webapp ./webapp
+
+RUN pip install --upgrade pip \
+ && pip install ".[postgres]" \
+ && apt-get purge -y build-essential \
+ && apt-get autoremove -y
+
+# Drop privileges.
+RUN useradd --system --uid 10001 --home /app --shell /sbin/nologin govstudio \
+ && chown -R govstudio:govstudio /app
+USER 10001
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD curl -fsS http://localhost:8080/healthz || exit 1
+
+CMD ["uvicorn", "webapp.main:app", "--host", "0.0.0.0", "--port", "8080"]

@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% block content %}
+{#
+  A single-page, three-section builder powered by Alpine.js.
+  The steps_json hidden field is kept in sync with the reactive state so a
+  single POST stores the whole pipeline - no SPA build chain required.
+#}
+<div x-data='pipelineBuilder({{ {
+      "id": pipeline.id if pipeline else None,
+      "name": pipeline.name if pipeline else "",
+      "description": pipeline.description if pipeline else "",
+      "env": pipeline.env if pipeline else "dev",
+      "classification": pipeline.classification if pipeline else "internal",
+      "platform_connection_id": pipeline.platform_connection_id if pipeline else "",
+      "notifications": pipeline.notifications_json if pipeline else {},
+      "steps": [
+        {
+          "name": s.name,
+          "accelerator": s.accelerator,
+          "spec": s.spec_json,
+          "depends_on": s.depends_on_json,
+          "on_failure": s.on_failure,
+          "retry": s.retry,
+        } for s in (pipeline.steps if pipeline else [])
+      ]
+   } | tojson }}, {{ catalog | tojson }})'>
+  <div class="flex items-center justify-between">
+    <div>
+      <p class="text-sm text-slate-500"><a href="/pipelines" class="hover:text-blue-600">Pipelines</a> / {% if pipeline %}{{ pipeline.name }}{% else %}New{% endif %}</p>
+      <h1 class="text-2xl font-semibold text-slate-900 mt-1">{% if pipeline %}Edit pipeline{% else %}Build a pipeline{% endif %}</h1>
+      <p class="text-slate-500 mt-1">Stack simple blocks to move, check, and improve your data. Most pipelines take 3 to 5 minutes to set up.</p>
+    </div>
+    <div class="flex items-center gap-2 text-sm text-slate-500">
+      <span>Step <span x-text="activeStep"></span> of 3</span>
+    </div>
+  </div>
+
+  <form method="post" action="/pipelines/save" class="mt-6" @submit="syncHidden">
+    {% if pipeline %}<input type="hidden" name="pipeline_id" value="{{ pipeline.id }}" />{% endif %}
+    <input type="hidden" name="steps_json" :value="JSON.stringify(steps)" />
+
+    <!-- Progress bar -->
+    <div class="flex items-center gap-2 mb-6">
+      <template x-for="(label, i) in ['Basics', 'Steps', 'Finish']" :key="i">
+        <div class="flex-1 flex items-center gap-2">
+          <div class="h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold"
+               :class="activeStep >= i+1 ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'">
+            <span x-text="i+1"></span>
+          </div>
+          <span class="text-sm" :class="activeStep >= i+1 ? 'text-slate-900 font-medium' : 'text-slate-400'" x-text="label"></span>
+          <div class="flex-1 h-px bg-slate-200" x-show="i < 2"></div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Step 1: Basics -->
+    <section x-show="activeStep === 1" class="bg-white rounded-lg border border-slate-200 p-5 space-y-4">
+      <h2 class="font-medium text-slate-900">Tell us about this pipeline</h2>
+      <label class="block">
+        <span class="text-sm text-slate-700">Name</span>
+        <input name="name" required x-model="basics.name"
+               class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2"
+               placeholder="e.g. Benefits daily load, Citizen 360 refresh" />
+      </label>
+      <label class="block">
+        <span class="text-sm text-slate-700">What does it do? <span class="text-slate-400">(optional)</span></span>
+        <textarea name="description" x-model="basics.description" rows="2"
+                  class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2"
+                  placeholder="One or two sentences so teammates know what this pipeline is for."></textarea>
+      </label>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <label class="block">
+          <span class="text-sm text-slate-700">Environment</span>
+          <select name="env" x-model="basics.env" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2">
+            <option value="dev">Dev</option>
+            <option value="test">Test</option>
+            <option value="stg">Staging</option>
+            <option value="prod">Production</option>
+          </select>
+        </label>
+        <label class="block">
+          <span class="text-sm text-slate-700">Data classification</span>
+          <select name="classification" x-model="basics.classification" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2">
+            <option value="public">Public</option>
+            <option value="internal">Internal</option>
+            <option value="sensitive">Sensitive (PII)</option>
+            <option value="restricted">Restricted</option>
+          </select>
+        </label>
+        <label class="block">
+          <span class="text-sm text-slate-700">Run on which platform?</span>
+          <select name="platform_connection_id" required x-model="basics.platform_connection_id"
+                  class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2">
+            <option value="">-- choose --</option>
+            {% for c in platforms %}
+            <option value="{{ c.id }}">{{ c.name }} ({{ c.provider }})</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+
+      <details class="text-sm">
+        <summary class="cursor-pointer text-slate-600">Notifications (optional)</summary>
+        <div class="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+          <input name="slack_webhook" placeholder="Slack webhook URL" x-model="basics.notifications.slack_webhook" class="rounded border-slate-300 bg-slate-50 px-3 py-2" />
+          <input name="teams_webhook" placeholder="Teams webhook URL" x-model="basics.notifications.teams_webhook" class="rounded border-slate-300 bg-slate-50 px-3 py-2" />
+          <input name="email_to" placeholder="on-call@agency.gov" x-model="basics.notifications.email_to" class="rounded border-slate-300 bg-slate-50 px-3 py-2" />
+        </div>
+      </details>
+
+      <div class="flex justify-end pt-2">
+        <button type="button" @click="next()" class="bg-blue-600 hover:bg-blue-700 text-white rounded px-5 py-2 font-medium">Next: add steps →</button>
+      </div>
+    </section>
+
+    <!-- Step 2: Steps -->
+    <section x-show="activeStep === 2" class="space-y-4">
+      <div class="bg-white rounded-lg border border-slate-200 p-5">
+        <h2 class="font-medium text-slate-900">Pick the blocks you need</h2>
+        <p class="text-sm text-slate-500 mt-1">Click a block to add it. You can reorder and remove blocks after.</p>
+        <div class="mt-3 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+          <template x-for="c in catalog" :key="c.id">
+            <button type="button" @click="addStep(c)"
+                    class="text-left border border-slate-200 hover:border-blue-400 hover:bg-blue-50 rounded p-3 transition">
+              <div class="text-sm font-medium text-slate-900" x-text="c.label"></div>
+              <div class="text-xs text-slate-500 mt-0.5" x-text="c.help"></div>
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg border border-slate-200 p-5">
+        <h2 class="font-medium text-slate-900">Your pipeline</h2>
+        <p class="text-sm text-slate-500 mt-1">Blocks run in this order. Use the arrows to move them.</p>
+        <div class="mt-4 space-y-3" x-show="steps.length">
+          <template x-for="(s, i) in steps" :key="i">
+            <div class="border border-slate-200 rounded-lg p-4 bg-slate-50">
+              <div class="flex items-center gap-3">
+                <span class="h-7 w-7 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold flex items-center justify-center" x-text="i+1"></span>
+                <div class="flex-1">
+                  <div class="flex items-center gap-2">
+                    <input type="text" x-model="s.name" placeholder="Step name" class="text-sm font-medium text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-400 outline-none px-1 w-64" />
+                    <span class="text-xs bg-slate-200 text-slate-700 rounded px-2 py-0.5" x-text="catalogLabel(s.accelerator)"></span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button" @click="moveUp(i)" :disabled="i === 0" class="text-slate-400 hover:text-slate-700 disabled:opacity-30 px-1">↑</button>
+                  <button type="button" @click="moveDown(i)" :disabled="i === steps.length - 1" class="text-slate-400 hover:text-slate-700 disabled:opacity-30 px-1">↓</button>
+                  <button type="button" @click="removeStep(i)" class="text-rose-500 hover:text-rose-700 px-2 text-sm">Remove</button>
+                </div>
+              </div>
+
+              <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                <label class="block">
+                  <span class="text-xs text-slate-500">On failure</span>
+                  <select x-model="s.on_failure" class="mt-1 block w-full rounded border-slate-300 bg-white px-2 py-1 text-sm">
+                    <option value="fail">Stop the pipeline</option>
+                    <option value="warn">Warn and keep going</option>
+                    <option value="continue">Ignore and keep going</option>
+                  </select>
+                </label>
+                <label class="block">
+                  <span class="text-xs text-slate-500">Retries</span>
+                  <input type="number" min="0" max="5" x-model.number="s.retry" class="mt-1 block w-full rounded border-slate-300 bg-white px-2 py-1 text-sm" />
+                </label>
+              </div>
+
+              <!-- Accelerator-specific spec helpers (simple free-form for now). -->
+              <details class="mt-3">
+                <summary class="text-xs text-slate-500 cursor-pointer">Advanced settings for this block (JSON)</summary>
+                <textarea :value="JSON.stringify(s.spec, null, 2)"
+                          @input="s.spec = safeParse($event.target.value, s.spec)"
+                          rows="6"
+                          class="mt-2 w-full text-xs font-mono bg-white border border-slate-200 rounded p-2"></textarea>
+                <p class="text-xs text-slate-400 mt-1" x-text="catalogHelp(s.accelerator)"></p>
+              </details>
+            </div>
+          </template>
+        </div>
+        <p x-show="!steps.length" class="text-slate-400 text-sm mt-4">No blocks yet. Click a block above to add it.</p>
+      </div>
+
+      <div class="flex justify-between">
+        <button type="button" @click="back()" class="text-slate-600 hover:text-slate-900 px-4 py-2">← Back</button>
+        <button type="button" @click="next()" class="bg-blue-600 hover:bg-blue-700 text-white rounded px-5 py-2 font-medium">Next: finish →</button>
+      </div>
+    </section>
+
+    <!-- Step 3: Review + save -->
+    <section x-show="activeStep === 3" class="bg-white rounded-lg border border-slate-200 p-5 space-y-4">
+      <h2 class="font-medium text-slate-900">Ready to save?</h2>
+      <p class="text-sm text-slate-500">We'll save the pipeline now. You can press <em>Run now</em> on the next screen to try it immediately.</p>
+      <dl class="grid grid-cols-2 gap-3 text-sm bg-slate-50 rounded p-4">
+        <dt class="text-slate-500">Name</dt><dd class="text-slate-800" x-text="basics.name || '—'"></dd>
+        <dt class="text-slate-500">Environment</dt><dd class="text-slate-800 uppercase" x-text="basics.env"></dd>
+        <dt class="text-slate-500">Classification</dt><dd class="text-slate-800 capitalize" x-text="basics.classification"></dd>
+        <dt class="text-slate-500">Blocks</dt><dd class="text-slate-800" x-text="steps.length + ' step(s)'"></dd>
+      </dl>
+
+      <div class="flex justify-between pt-2">
+        <button type="button" @click="back()" class="text-slate-600 hover:text-slate-900 px-4 py-2">← Back</button>
+        <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded px-6 py-2 font-medium">Save pipeline</button>
+      </div>
+    </section>
+  </form>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function pipelineBuilder(initial, catalog) {
+  return {
+    activeStep: 1,
+    catalog: catalog,
+    basics: {
+      name: initial.name,
+      description: initial.description,
+      env: initial.env,
+      classification: initial.classification,
+      platform_connection_id: initial.platform_connection_id,
+      notifications: Object.assign({ slack_webhook: '', teams_webhook: '', email_to: '' }, initial.notifications || {}),
+    },
+    steps: initial.steps.map(s => ({
+      name: s.name || '',
+      accelerator: s.accelerator,
+      spec: s.spec || {},
+      depends_on: s.depends_on || [],
+      on_failure: s.on_failure || 'fail',
+      retry: s.retry || 0,
+    })),
+    addStep(c) {
+      const existingNames = new Set(this.steps.map(s => s.name));
+      let base = c.id.replace(/_/g, '-');
+      let candidate = base;
+      let i = 2;
+      while (existingNames.has(candidate)) { candidate = base + '-' + i++; }
+      this.steps.push({
+        name: candidate,
+        accelerator: c.id,
+        spec: this.defaultSpecFor(c.id),
+        depends_on: this.steps.length ? [this.steps[this.steps.length - 1].name] : [],
+        on_failure: 'fail',
+        retry: 0,
+      });
+    },
+    defaultSpecFor(id) {
+      const SPECS = {
+        data_ingestion:      { source: { type: 'file', path: 'data/input/*.csv' }, target: { catalog: 'main', schema: 'raw', table: 'my_table' } },
+        data_profiling:      { table: { catalog: 'main', schema: 'raw', name: 'my_table' }, output_table: { catalog: 'main', schema: 'observability', name: 'profile_my_table' } },
+        data_quality:        { table: { catalog: 'main', schema: 'raw', name: 'my_table' }, rules: [ { type: 'not_null', columns: ['id'] } ], quarantine: { catalog: 'main', schema: 'quarantine', name: 'my_table_bad' } },
+        data_validation:     { table: { catalog: 'main', schema: 'raw', name: 'my_table' }, contract: { columns: [ { name: 'id', type: 'string', required: true } ], primary_key: ['id'] } },
+        data_security_pii:   { table: { catalog: 'main', schema: 'raw', name: 'my_table' } },
+        data_security_mask:  { table: { catalog: 'main', schema: 'raw', name: 'my_table' }, columns: { ssn: { strategy: 'tokenize' } } },
+        data_security_rbac:  { table: { catalog: 'main', schema: 'raw', name: 'my_table' }, grants: [ { role: 'analyst', privileges: ['SELECT'] } ] },
+        data_governance:     { table: { catalog: 'main', schema: 'raw', name: 'my_table' }, owner: 'data-team@agency.gov', classification: 'internal', description: '' },
+        data_observability:  { table: { catalog: 'main', schema: 'curated', name: 'my_table' }, slos: { freshness_hours: 24, row_count_min: 1 } },
+        data_warehouse_scd:  { source: { catalog: 'main', schema: 'raw', name: 'stg_my_table' }, target: { catalog: 'main', schema: 'curated', name: 'dim_my_table' }, business_key: ['id'], tracked_columns: [], scd_type: 2 },
+        data_warehouse_dim:  { source: { catalog: 'main', schema: 'raw', name: 'stg_my_table' }, target: { catalog: 'main', schema: 'curated', name: 'dim_my_table' }, business_key: ['id'] },
+        data_warehouse_fact: { sources: [], target: { catalog: 'main', schema: 'curated', name: 'fact_my_table' }, measures: [], dimensions: [] },
+      };
+      return SPECS[id] ? JSON.parse(JSON.stringify(SPECS[id])) : {};
+    },
+    removeStep(i) { this.steps.splice(i, 1); },
+    moveUp(i)    { if (i > 0) { const s = this.steps.splice(i, 1)[0]; this.steps.splice(i - 1, 0, s); } },
+    moveDown(i)  { if (i < this.steps.length - 1) { const s = this.steps.splice(i, 1)[0]; this.steps.splice(i + 1, 0, s); } },
+    catalogLabel(id) { const c = this.catalog.find(x => x.id === id); return c ? c.label : id; },
+    catalogHelp(id)  { const c = this.catalog.find(x => x.id === id); return c ? c.help : ''; },
+    safeParse(text, fallback) { try { return JSON.parse(text); } catch (e) { return fallback; } },
+    next() {
+      if (this.activeStep === 1) {
+        if (!this.basics.name || !this.basics.platform_connection_id) {
+          alert('Please enter a name and pick a platform.');
+          return;
+        }
+      }
+      if (this.activeStep < 3) { this.activeStep += 1; window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    },
+    back() { if (this.activeStep > 1) { this.activeStep -= 1; window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+    syncHidden() { /* the template binding already keeps it in sync */ },
+  };
+}
+</script>
+{% endblock %}

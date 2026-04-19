@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Sign in · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-md mt-16 bg-white rounded-lg shadow-sm border border-slate-200 p-8">
+  <h1 class="text-2xl font-semibold text-slate-900">Welcome back</h1>
+  <p class="text-slate-500 mt-1">Sign in to build and run data pipelines.</p>
+
+  {% if error %}
+  <div class="mt-4 bg-rose-50 text-rose-700 text-sm rounded p-3 border border-rose-100">{{ error }}</div>
+  {% endif %}
+
+  <form method="post" class="mt-6 space-y-4">
+    <label class="block">
+      <span class="text-sm text-slate-700">Work email</span>
+      <input name="email" type="email" required autofocus
+             class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2" />
+    </label>
+    <label class="block">
+      <span class="text-sm text-slate-700">Password</span>
+      <input name="password" type="password" required
+             class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2" />
+    </label>
+    <button class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium rounded py-2 transition">Sign in</button>
+  </form>
+  <p class="text-xs text-slate-400 mt-6 text-center">Trouble signing in? Contact your agency administrator.</p>
+</div>
+{% endblock %}

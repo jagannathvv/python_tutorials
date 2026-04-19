@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12" crossorigin="anonymous"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  {% if user %}
+  <nav class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="mx-auto max-w-7xl px-4 py-3 flex items-center gap-6">
+      <a href="/" class="flex items-center gap-2 font-semibold text-slate-900">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-blue-600 text-white">GS</span>
+        <span>{{ app_name }}</span>
+        <span class="text-slate-400 text-sm">· {{ agency_name }}</span>
+      </a>
+      <div class="flex items-center gap-4 text-sm">
+        <a href="/dashboard" class="hover:text-blue-600">Home</a>
+        <a href="/pipelines" class="hover:text-blue-600">Pipelines</a>
+        <a href="/runs" class="hover:text-blue-600">Runs</a>
+        <a href="/connections" class="hover:text-blue-600">Connections</a>
+        <a href="/rules" class="hover:text-blue-600">Rule library</a>
+        {% if user.role == "admin" %}
+        <a href="/users" class="hover:text-blue-600">Users</a>
+        {% endif %}
+      </div>
+      <div class="ml-auto flex items-center gap-3 text-sm">
+        <span class="text-slate-500">{{ user.full_name }} · <span class="text-xs uppercase tracking-wide bg-slate-100 rounded px-2 py-0.5">{{ user.role }}</span></span>
+        <a href="/logout" class="text-slate-500 hover:text-rose-600">Sign out</a>
+      </div>
+    </div>
+  </nav>
+  {% endif %}
+
+  <main class="mx-auto max-w-7xl px-4 py-8">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="mx-auto max-w-7xl px-4 py-8 text-xs text-slate-400">
+    {{ app_name }} · Built for public-sector data teams · Powered by the GovData Accelerator Suite
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

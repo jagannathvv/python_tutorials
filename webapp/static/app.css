@@ -1,0 +1,31 @@
+/* Small overrides on top of Tailwind CDN. Keep to a minimum so the gov CSP can be strict. */
+
+/* Mono font for IDs and config blobs. */
+.font-mono, code, pre, kbd, samp {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.95em;
+}
+
+/* Smooth out focus rings for inputs without pulling in a heavy form plugin. */
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+/* HTMX visual cue during swaps. */
+.htmx-swapping { opacity: 0.5; transition: opacity 120ms linear; }
+.htmx-request  { opacity: 0.85; }
+
+/* Alpine cloak prevents flicker before x-show kicks in. */
+[x-cloak] { display: none !important; }
+
+/* SSE indicator softly blinks while live. */
+#sse-indicator { animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse {
+  0%, 100% { opacity: 0.4; }
+  50%      { opacity: 1.0; }
+}
+
+/* Details disclosure caret colour. */
+details summary::marker { color: #94a3b8; }

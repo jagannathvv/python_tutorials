@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex items-center justify-between">
+  <div>
+    <h1 class="text-2xl font-semibold text-slate-900">Pipelines</h1>
+    <p class="text-slate-500 mt-1">A pipeline is a list of steps we run in order - bring in data, check it, transform it, load it.</p>
+  </div>
+  <a href="/pipelines/new" class="bg-blue-600 hover:bg-blue-700 text-white rounded px-4 py-2 font-medium">+ New pipeline</a>
+</div>
+
+<div class="mt-6 bg-white rounded-lg border border-slate-200 overflow-hidden">
+  <table class="min-w-full text-sm">
+    <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+      <tr>
+        <th class="px-4 py-2 text-left">Name</th>
+        <th class="px-4 py-2 text-left">Environment</th>
+        <th class="px-4 py-2 text-left">Classification</th>
+        <th class="px-4 py-2 text-left">Steps</th>
+        <th class="px-4 py-2 text-left">Schedule</th>
+        <th class="px-4 py-2 text-left">Status</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-100">
+      {% for p in pipelines %}
+      <tr>
+        <td class="px-4 py-2 font-medium text-slate-900">
+          <a href="/pipelines/{{ p.id }}" class="hover:text-blue-600">{{ p.name }}</a>
+          {% if p.description %}<p class="text-xs text-slate-500 font-normal mt-0.5">{{ p.description[:80] }}{% if p.description|length > 80 %}…{% endif %}</p>{% endif %}
+        </td>
+        <td class="px-4 py-2 text-slate-600 uppercase text-xs">{{ p.env }}</td>
+        <td class="px-4 py-2 capitalize text-slate-500">{{ p.classification }}</td>
+        <td class="px-4 py-2 text-slate-600">{{ p.steps|length }}</td>
+        <td class="px-4 py-2 text-slate-500 text-xs">
+          {% set s = p.schedules|first %}
+          {% if s and s.is_enabled %}<span class="font-mono">{{ s.cron }}</span> · {{ s.timezone }}{% else %}—{% endif %}
+        </td>
+        <td class="px-4 py-2">
+          {% if p.is_enabled %}<span class="text-emerald-600 text-xs font-medium">● Enabled</span>
+          {% else %}<span class="text-slate-400 text-xs">○ Paused</span>{% endif %}
+        </td>
+        <td class="px-4 py-2 text-right whitespace-nowrap">
+          <a href="/pipelines/{{ p.id }}" class="text-sm text-blue-600">Open →</a>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="px-4 py-10 text-center text-slate-400">
+        No pipelines yet. <a href="/pipelines/new" class="text-blue-600">Build your first one</a>.
+      </td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

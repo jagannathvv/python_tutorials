@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="text-2xl font-semibold text-slate-900">New connection</h1>
+<p class="text-slate-500 mt-1">Pick what you want to connect to, give it a name, and fill in the details. We'll keep secrets in a secure vault - never in this database.</p>
+
+{% if error %}
+<div class="mt-4 bg-rose-50 text-rose-700 text-sm rounded p-3 border border-rose-100">{{ error }}</div>
+{% endif %}
+
+<form method="post" class="mt-6 space-y-6" x-data="{ provider: '' }">
+  <div class="bg-white rounded-lg border border-slate-200 p-5">
+    <label class="text-sm font-medium text-slate-700">1. What are you connecting to?</label>
+    <div class="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3">
+      {% for pid, p in providers.items() %}
+      <label :class="provider === '{{ pid }}' ? 'border-blue-500 ring-2 ring-blue-200' : 'border-slate-200 hover:border-slate-300'"
+             class="cursor-pointer rounded-lg border p-3 transition bg-white">
+        <input type="radio" name="provider" value="{{ pid }}" class="sr-only" x-model="provider" />
+        <div class="font-medium text-slate-900 text-sm">{{ p.label }}</div>
+        <div class="text-xs text-slate-500 mt-1 capitalize">{{ p.kind }}</div>
+      </label>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="bg-white rounded-lg border border-slate-200 p-5" x-show="provider">
+    <label class="text-sm font-medium text-slate-700">2. Name it</label>
+    <input name="name" required class="mt-2 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2"
+           placeholder="e.g. prod-snowflake, ops-postgres" />
+    <p class="text-xs text-slate-500 mt-1">Pick a name your team will recognise. You'll choose this in the pipeline builder.</p>
+
+    <label class="block mt-4 text-sm font-medium text-slate-700">Description <span class="text-slate-400">(optional)</span></label>
+    <textarea name="description" class="mt-2 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2" rows="2"
+              placeholder="A short note so someone else understands what this is for."></textarea>
+  </div>
+
+  {% for pid, p in providers.items() %}
+  <div class="bg-white rounded-lg border border-slate-200 p-5" x-show="provider === '{{ pid }}'">
+    <h3 class="text-sm font-medium text-slate-700">3. {{ p.label }} details</h3>
+    <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-4">
+      {% for f in p.fields %}
+      <label class="block">
+        <span class="text-sm text-slate-700">{{ f.label }}</span>
+        <input name="{{ f.name }}" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2" />
+        {% if f.help %}<span class="text-xs text-slate-500">{{ f.help }}</span>{% endif %}
+      </label>
+      {% endfor %}
+    </div>
+    {% if p.secrets %}
+    <div class="mt-5 pt-5 border-t border-slate-100">
+      <h4 class="text-sm font-medium text-slate-700">Secrets</h4>
+      <p class="text-xs text-slate-500 mt-1">Enter the vault path, not the raw secret. Example: <code>vault:prod/snowflake/password</code>.</p>
+      <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-4">
+        {% for f in p.secrets %}
+        <label class="block">
+          <span class="text-sm text-slate-700">{{ f.label }}</span>
+          <input name="secret_{{ f.name }}" class="mt-1 block w-full rounded border-slate-300 bg-slate-50 px-3 py-2" placeholder="vault:path/to/secret" />
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <div class="flex gap-3">
+    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white rounded px-5 py-2 font-medium">Save connection</button>
+    <a href="/connections" class="text-slate-600 hover:text-slate-900 px-4 py-2">Cancel</a>
+  </div>
+</form>
+{% endblock %}

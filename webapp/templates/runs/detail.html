@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex items-center justify-between">
+  <div>
+    <p class="text-sm text-slate-500"><a href="/runs" class="hover:text-blue-600">Runs</a> / <a href="/pipelines/{{ pipeline.id }}" class="hover:text-blue-600">{{ pipeline.name if pipeline else run.pipeline_id }}</a></p>
+    <h1 class="text-2xl font-semibold text-slate-900 mt-1">Run details</h1>
+    <p class="text-slate-500 mt-1 text-xs font-mono">{{ run.id }}</p>
+  </div>
+  <div id="run-status-top" class="flex items-center gap-2">
+    {% with status = run.status %}{% include "partials/_status_pill.html" %}{% endwith %}
+    <span class="text-slate-500 text-sm" id="run-duration">
+      {% if run.duration_ms %}{{ (run.duration_ms / 1000) | round(1) }}s{% else %}in progress…{% endif %}
+    </span>
+  </div>
+</div>
+
+<div class="mt-6 grid grid-cols-1 md:grid-cols-4 gap-4">
+  <div class="bg-white rounded-lg border border-slate-200 p-4">
+    <p class="text-xs text-slate-500 uppercase">Triggered</p>
+    <p class="font-medium text-slate-900 mt-1 capitalize">{{ run.triggered_by }}</p>
+  </div>
+  <div class="bg-white rounded-lg border border-slate-200 p-4">
+    <p class="text-xs text-slate-500 uppercase">Started</p>
+    <p class="font-medium text-slate-900 mt-1">{{ (run.started_at or run.created_at).strftime('%Y-%m-%d %H:%M:%S') }}</p>
+  </div>
+  <div class="bg-white rounded-lg border border-slate-200 p-4">
+    <p class="text-xs text-slate-500 uppercase">Finished</p>
+    <p class="font-medium text-slate-900 mt-1">{% if run.finished_at %}{{ run.finished_at.strftime('%Y-%m-%d %H:%M:%S') }}{% else %}—{% endif %}</p>
+  </div>
+  <div class="bg-white rounded-lg border border-slate-200 p-4">
+    <p class="text-xs text-slate-500 uppercase">Correlation ID</p>
+    <p class="font-mono text-xs text-slate-800 mt-1 break-all">{{ run.correlation_id }}</p>
+  </div>
+</div>
+
+{% if run.summary %}
+<div class="mt-6 bg-white rounded-lg border border-slate-200 p-5">
+  <h2 class="font-medium text-slate-900">Summary</h2>
+  <p class="text-sm text-slate-700 mt-2 whitespace-pre-wrap">{{ run.summary }}</p>
+</div>
+{% endif %}
+
+<section class="mt-8">
+  <div class="flex items-center justify-between">
+    <h2 class="text-lg font-semibold text-slate-900">Steps</h2>
+    <span class="text-xs text-slate-400" id="sse-indicator">● live</span>
+  </div>
+  <div class="mt-3 space-y-2" id="step-list">
+    {% for s in steps %}
+    <div class="bg-white rounded-lg border border-slate-200 p-4" data-step="{{ s.step_name }}">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <span class="h-7 w-7 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold flex items-center justify-center">{{ loop.index }}</span>
+          <div>
+            <p class="font-medium text-slate-900">{{ s.step_name }}</p>
+            <p class="text-xs text-slate-500">{{ s.accelerator }}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="step-duration text-xs text-slate-500">
+            {% if s.duration_ms %}{{ (s.duration_ms / 1000) | round(1) }}s{% endif %}
+          </span>
+          <span class="step-status">{% with status = s.status %}{% include "partials/_status_pill.html" %}{% endwith %}</span>
+        </div>
+      </div>
+      {% if s.issues_json %}
+      <div class="mt-3 text-xs bg-amber-50 border border-amber-100 rounded p-2">
+        <p class="font-medium text-amber-800">Issues ({{ s.issues_json|length }})</p>
+        <ul class="mt-1 list-disc list-inside text-amber-700 space-y-0.5">
+          {% for issue in s.issues_json[:10] %}
+          <li>{{ issue.message or issue }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      {% if s.metrics_json %}
+      <details class="mt-2">
+        <summary class="text-xs text-slate-500 cursor-pointer">Metrics</summary>
+        <pre class="text-xs bg-slate-50 rounded p-2 overflow-x-auto mt-1">{{ s.metrics_json | tojson(indent=2) }}</pre>
+      </details>
+      {% endif %}
+      {% if s.logs_text %}
+      <details class="mt-2">
+        <summary class="text-xs text-slate-500 cursor-pointer">Logs</summary>
+        <pre class="text-xs bg-slate-900 text-slate-100 rounded p-3 overflow-x-auto mt-1 max-h-80">{{ s.logs_text }}</pre>
+      </details>
+      {% endif %}
+    </div>
+    {% else %}
+    <p class="text-slate-400 text-sm">Waiting for the first step to start…</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  const runId   = "{{ run.id }}";
+  const status  = "{{ run.status }}";
+  if (status === 'success' || status === 'failure' || status === 'warning' || status === 'canceled') {
+    document.getElementById('sse-indicator').textContent = '';
+    return;
+  }
+  const source = new EventSource("/runs/" + runId + "/stream");
+  const stepList = document.getElementById('step-list');
+  const runStatusTop = document.getElementById('run-status-top');
+
+  const pillClasses = {
+    queued:   'bg-slate-100 text-slate-600',
+    running:  'bg-blue-100 text-blue-700',
+    success:  'bg-emerald-100 text-emerald-700',
+    warning:  'bg-amber-100 text-amber-700',
+    failure:  'bg-rose-100 text-rose-700',
+    canceled: 'bg-slate-100 text-slate-500',
+    pending:  'bg-slate-100 text-slate-500',
+  };
+  function pill(s) {
+    const cls = pillClasses[s] || 'bg-slate-100 text-slate-600';
+    return '<span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium ' + cls + '">' + s + '</span>';
+  }
+
+  source.addEventListener('step.start', (e) => {
+    const d = JSON.parse(e.data);
+    ensureStepRow(d.step);
+    const el = stepList.querySelector('[data-step="' + cssEscape(d.step) + '"]');
+    if (el) el.querySelector('.step-status').innerHTML = pill('running');
+  });
+
+  source.addEventListener('step.end', (e) => {
+    const d = JSON.parse(e.data);
+    const el = stepList.querySelector('[data-step="' + cssEscape(d.step) + '"]');
+    if (!el) return;
+    el.querySelector('.step-status').innerHTML = pill(d.status || 'success');
+    if (d.duration_ms != null) {
+      el.querySelector('.step-duration').textContent = (d.duration_ms / 1000).toFixed(1) + 's';
+    }
+  });
+
+  source.addEventListener('run.start', (e) => {
+    updateTopStatus('running');
+  });
+  source.addEventListener('run.end', (e) => {
+    const d = JSON.parse(e.data);
+    updateTopStatus(d.status || 'success');
+    document.getElementById('sse-indicator').textContent = '';
+    if (d.duration_ms != null) document.getElementById('run-duration').textContent = (d.duration_ms / 1000).toFixed(1) + 's';
+    source.close();
+    // Quick refresh so the full logs show up.
+    setTimeout(() => window.location.reload(), 1500);
+  });
+
+  source.onerror = () => { /* keep trying, EventSource reconnects automatically */ };
+
+  function updateTopStatus(s) {
+    const spans = runStatusTop.querySelectorAll('span.inline-block');
+    if (spans.length) spans[0].outerHTML = pill(s);
+  }
+  function cssEscape(s) { return (s || '').replace(/"/g, '\\"'); }
+  function ensureStepRow(name) {
+    if (stepList.querySelector('[data-step="' + cssEscape(name) + '"]')) return;
+    const idx = stepList.children.length + 1;
+    const html = `
+      <div class="bg-white rounded-lg border border-slate-200 p-4" data-step="${name}">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="h-7 w-7 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold flex items-center justify-center">${idx}</span>
+            <div><p class="font-medium text-slate-900">${name}</p></div>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="step-duration text-xs text-slate-500"></span>
+            <span class="step-status">${pill('running')}</span>
+          </div>
+        </div>
+      </div>`;
+    stepList.insertAdjacentHTML('beforeend', html);
+  }
+})();
+</script>
+{% endblock %}
